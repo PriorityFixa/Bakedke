@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baked.Ke: cakes, bread, granola and cookies</title>
+<meta name="description" content="Order home-baked cakes, bread, granola and cookies. Pay by M-Pesa and choose pickup or delivery.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2716%27 fill=%27%23ffd84d%27/%3E%3Cpath d=%27M7 20h18v5H7zM9 14h14v5H9zM15 7h2v6h-2z%27 fill=%27%23b01245%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<p id="preview-bar" class="preview-bar" hidden>Preview: the prices and photos are samples, and no money is taken.</p>
+
+<header class="top">
+    <a class="brand" href="#home" data-shop-name>Baked.Ke</a>
+    <nav aria-label="Main">
+        <a href="#shop">Shop</a>
+        <a href="#ordering">How to order</a>
+    </nav>
+    <button type="button" class="cart-button" data-open-cart>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14l-1.4 10.2a1 1 0 0 1-1 .8H7.4a1 1 0 0 1-1-.8zM8.5 9 12 3.5 15.5 9"/></svg>
+        Cart <span class="count" data-count>0</span>
+    </button>
+</header>
+
+<main>
+    <section class="hero" id="home">
+        <div class="hero-text">
+            <h1>Baked at home, ready when you need it</h1>
+            <p>Cakes, bread, granola and cookies, baked to order. Choose what you like and pay with <span class="nowrap">M-Pesa</span>.</p>
+            <a class="button" href="#shop">See what we bake</a>
+        </div>
+        <img src="images/hero.jpg" width="1100" height="1250" alt="A sliced lemon cake with icing and lemon on top">
+    </section>
+
+    <section class="shop" id="shop">
+        <div class="shop-head">
+            <h2>Choose your order</h2>
+            <div class="filters" id="filters" role="group" aria-label="Show"></div>
+        </div>
+        <div id="products" class="grid"></div>
+    </section>
+
+    <section class="ordering" id="ordering">
+        <h2>How to order</h2>
+        <ol>
+            <li><h3>Fill your cart</h3><p>Pick a size, then press Add. Prices are in Kenya shillings.</p></li>
+            <li><h3>Tell us when</h3><p id="notice-text"></p></li>
+            <li><h3>Pay with M-Pesa</h3><p>We send a payment request to your phone. Enter your PIN there and the order is confirmed.</p></li>
+        </ol>
+        <div class="collect">
+            <h3>Pickup or delivery</h3>
+            <p id="pickup-text"></p>
+            <a class="button light" data-whatsapp hidden href="#">Ask on WhatsApp</a>
+        </div>
+    </section>
+</main>
+
+<footer>
+    <p><strong data-shop-name>Baked.Ke</strong><br><span id="town"></span></p>
+    <a href="privacy.html">Privacy</a>
+</footer>
+
+<button type="button" class="cart-bar" data-open-cart hidden>
+    <span><span data-count>0</span> in cart</span><span>View cart, <b data-total></b></span>
+</button>
+
+<dialog id="cart" aria-labelledby="cart-title">
+    <div class="cart-head">
+        <h2 id="cart-title" tabindex="-1">Your cart</h2>
+        <button type="button" class="close" id="close-cart" aria-label="Close cart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+
+    <div id="step-cart">
+        <ul id="lines"></ul>
+        <p id="empty" class="empty">Nothing here yet. Add a loaf, a cake or a box of cookies to start.</p>
+
+        <form id="order-form" novalidate>
+            <fieldset class="choice">
+                <legend>How do you want it?</legend>
+                <label><input type="radio" name="receive" value="pickup" checked><span>Pickup</span></label>
+                <label><input type="radio" name="receive" value="delivery"><span>Delivery</span></label>
+            </fieldset>
+
+            <div id="delivery-fields" hidden>
+                <label class="field">Area
+                    <select id="area" name="area"></select>
+                </label>
+                <label class="field">Delivery address
+                    <input id="address" name="address" maxlength="200" autocomplete="street-address" placeholder="Building, road, house number">
+                </label>
+            </div>
+
+            <label class="field">Date you need it
+                <input id="needed" name="needed" type="date" required>
+                <small id="needed-help"></small>
+            </label>
+
+            <label class="field" id="cake-field" hidden>Words on the cake (optional)
+                <input id="cake-text" name="cakeText" maxlength="60" placeholder="Happy birthday Amina">
+            </label>
+
+            <label class="field">Your name
+                <input id="name" name="name" maxlength="120" autocomplete="name" required>
+            </label>
+            <label class="field">M-Pesa phone number
+                <input id="phone" name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="07XX XXX XXX" required>
+            </label>
+
+            <dl class="totals" id="totals"></dl>
+            <p id="form-error" class="error" role="alert"></p>
+            <button class="button pay" id="pay" type="submit">Pay with M-Pesa</button>
+            <p class="fine">We use your details only for this order. <a href="privacy.html">Privacy</a></p>
+        </form>
+    </div>
+
+    <div id="step-status" class="status" role="status" hidden></div>
+</dialog>
+
+<script src="js/config.js"></script>
+<script src="js/products.js"></script>
+<script src="js/shop.js"></script>
+</body>
+</html>
