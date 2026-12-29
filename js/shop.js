@@ -20,6 +20,8 @@
     let areas = PREVIEW ? SHOP.previewAreas : [];
     let filter = "all";
     let pollTimer = null;
+    let round = 0;              // goes up with every prompt, so a late answer about an older one is ignored
+    let unsent = null;          // an order whose prompt never went out; trying again pays this one
     const chosen = new Map();   // product name -> chosen size id
 
     /* ---------- Storage (may be blocked in private browsing) ---------- */
@@ -212,6 +214,8 @@
             const err = new Error(data.error || "Something went wrong. Please try again.");
             err.fromShop = true;
             err.code = data.code;
+            err.status = res.status;
+            err.pendingOrderId = data.pendingOrderId;
             throw err;
         }
         return data;
@@ -235,7 +239,7 @@
                 pollTimer = setTimeout(() => showPaid(null), 3500);
                 return;
             }
-            const made = await call("/orders", {
+            const details = {
                 customer: {
                     name: $("name").value.trim(), phone, receive: receive(),
                     location: receive() === "delivery" ? $("address").value.trim() : ""
@@ -244,36 +248,79 @@
                 neededOn: $("needed").value,
                 cakeText: $("cake-field").hidden ? "" : $("cake-text").value.trim(),
                 items: lines().map(l => ({ id: l.id, quantity: l.qty }))
-            });
+            };
+            const key = JSON.stringify(details);
+            if (unsent && unsent.key === key) return await askPrompt(unsent);
+            const made = await call("/orders", details);
             // The Worker sets the price. Never ask for a different amount than the one on screen.
             if (made.order.total !== shown) {
                 await loadPrices();
                 throw Object.assign(new Error("Our prices have just changed. Check the new total, then pay."), { fromShop: true });
             }
-            waiting.id = made.orderId;
-            await call("/payments/mpesa", { orderId: made.orderId, amount: shown, phone });
-            store.set("localStorage", ORDER_KEY, waiting);
-            showWaiting(waiting);
-            poll(waiting);
+            await askPrompt({ ...waiting, id: made.orderId, key });
         } catch (e) {
-            showError(e.fromShop ? e.message : "We couldn't reach the shop. Check your internet connection and try again.");
+            showError(e.fromShop ? e.message : "We couldn't reach the shop, so no M-Pesa request was sent. Check your internet connection and try again.");
         } finally {
             $("pay").disabled = false;
             drawForm();
         }
     }
 
+    /* Ask for the M-Pesa prompt. The order is saved first: if the connection drops here, the prompt may
+       still reach the phone, so this order is checked before anyone can pay again. */
+    async function askPrompt(order) {
+        clearTimeout(pollTimer);
+        round++;
+        order.at = order.askedAt = Date.now();
+        order.unsure = true;
+        unsent = order;
+        store.set("localStorage", ORDER_KEY, order);
+        try {
+            await call("/payments/mpesa", { orderId: order.id, amount: order.total, phone: normalPhone(order.phone) });
+            order.unsure = false;
+        } catch (e) {
+            const sameOrder = e.code === "ALREADY_PAID" || (e.code === "PROMPT_PENDING" && e.pendingOrderId === order.id);
+            if (sameOrder) order.unsure = false;
+            else if (e.fromShop && e.code !== "PROMPT_UNSURE" && e.status !== 500) {
+                store.drop("localStorage", ORDER_KEY);   // a clear no: nothing was sent
+                throw e;
+            }
+            order.askedAt = Date.now();
+        }
+        store.set("localStorage", ORDER_KEY, order);
+        showWaiting(order);
+        poll(order);
+    }
+
+    /* True only when the Worker says no prompt was requested, and a slow request has had time to arrive. */
+    function nothingSent(r, order) {
+        if (r.payment || !order.askedAt) return false;
+        const waited = Date.now() - order.askedAt;
+        return r.promptAsked === false ? waited > 15000 : r.promptAsked === undefined && waited > 90000;
+    }
+
     async function poll(order) {
         clearTimeout(pollTimer);
-        try {
-            const r = await call("/orders/status?orderId=" + encodeURIComponent(order.id));
+        const mine = round;
+        let r = null;
+        try { r = await call("/orders/status?orderId=" + encodeURIComponent(order.id)); }
+        catch (e) { /* A failed check says nothing about the payment, so keep waiting. */ }
+        if (mine !== round) return;
+        if (r) {
             if (r.paymentStatus === "PAID") return showPaid(r.payment && r.payment.mpesaReceiptNumber);
             if (r.paymentStatus === "FAILED") return showFailed(r.payment && r.payment.resultDescription);
-        } catch (e) {
-            // A failed check says nothing about the payment, so keep waiting.
+            if (nothingSent(r, order)) return showNotSent();
+            if (order.unsure && r.payment) { order.unsure = false; showWaiting(order); }
         }
+        clearTimeout(pollTimer);
         if (Date.now() - order.at > POLL_FOR_MS) return showSlow(order);
         pollTimer = setTimeout(() => poll(order), POLL_MS);
+    }
+
+    async function sendAgain(order) {
+        // Safe: it's the same order, and the Worker checks the first prompt with Safaricom before sending another.
+        try { await askPrompt(order); }
+        catch (e) { backToCart(); showError(e.message); }
     }
 
     /* ---------- Payment messages ---------- */
@@ -283,14 +330,17 @@
         stop: '<path d="M12 7v6M12 17h.01"/>'
     };
 
-    function showStatus(icon, title, paragraphs, button, onClick, wait) {
+    function showStatus(icon, title, paragraphs, button, onClick, wait, second, onSecond) {
         $("step-cart").hidden = true;
         $("step-status").hidden = false;
         $("cart-title").textContent = "Your order";
         $("step-status").innerHTML = `<div class="mark ${wait ? "wait" : ""}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg></div>
             <h3>${esc(title)}</h3>${paragraphs.filter(Boolean).map(p => `<p>${esc(p)}</p>`).join("")}` +
-            (button ? `<button type="button" class="button">${esc(button)}</button>` : "");
-        if (button) $("step-status").querySelector("button").addEventListener("click", onClick);
+            (button ? `<button type="button" class="button">${esc(button)}</button>` : "") +
+            (second ? `<p><button type="button" class="again">${esc(second)}</button></p>` : "");
+        const buttons = $("step-status").querySelectorAll("button");
+        if (button) buttons[0].addEventListener("click", onClick);
+        if (second) buttons[1].addEventListener("click", onSecond);
         openCart();
         dialog.scrollTop = 0;
     }
@@ -303,13 +353,17 @@
         drawCart();
     }
 
-    const showWaiting = o => showStatus("phone", "Check your phone",
+    const showWaiting = o => o.unsure ? showStatus("phone", "Your connection dropped",
+        [`We're checking whether the M-Pesa request for ${kes(o.total)} reached ${o.phone}. If it's on your phone, you can enter your PIN. Don't pay twice.`,
+         "Keep this page open."], "", null, true)
+        : showStatus("phone", "Check your phone",
         [PREVIEW ? `In the live shop, an M-Pesa request for ${kes(o.total)} now appears on ${o.phone}.`
                  : `We sent an M-Pesa request for ${kes(o.total)} to ${o.phone}. Enter your PIN to pay.`,
          "Keep this page open. It updates when the payment goes through."], "", null, true);
 
     function showPaid(receipt) {
         store.drop("localStorage", ORDER_KEY);
+        unsent = null;
         const when = $("needed").value;
         const pickup = receive() === "pickup";
         cart = {};
@@ -325,15 +379,23 @@
         drawCart();
     }
 
+    function showNotSent() {
+        store.drop("localStorage", ORDER_KEY);   // "unsent" stays, so trying again pays this same order
+        showStatus("stop", "The M-Pesa request wasn't sent",
+            ["Your connection dropped before we could ask M-Pesa. You have not been charged.", "Your cart is still here, so you can try again."], "Back to my cart", backToCart);
+    }
+
     function showFailed(why) {
         store.drop("localStorage", ORDER_KEY);
+        unsent = null;
         showStatus("stop", "The payment didn't go through",
             [why && `M-Pesa says: ${why}`, "Your cart is still here, so you can try again."], "Back to my cart", backToCart);
     }
 
     const showSlow = o => showStatus("phone", "Still waiting for M-Pesa",
         ["If you entered your PIN and got an M-Pesa message, don't pay again. Press Check again.",
-         `Order number: ${o.id}`], "Check again", () => { o.at = Date.now(); showWaiting(o); poll(o); });
+         `Order number: ${o.id}`], "Check again", () => { o.at = Date.now(); showWaiting(o); poll(o); },
+        false, "No request came? Send it again", () => sendAgain(o));
 
     /* ---------- Current prices and delivery areas from the Worker ---------- */
     async function loadPrices() {
